@@ -6,6 +6,7 @@
 #include <boost/bind/bind.hpp>
 #include <common.h>
 #include <nlohmann/json.hpp>
+#include <thread>
 #define TCP_SESSION_TIMEOUT 20
 using namespace nlohmann;
 using boost::asio::ip::tcp;
