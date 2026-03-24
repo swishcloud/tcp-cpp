@@ -118,7 +118,12 @@ namespace GLOBAL_NAMESPACE_NAME
     {
         common::print_debug("shutdowning server...");
         this->end = true;
-        this->io_context.stop();
+        for (auto &s : sessions)
+        {
+            if (!s->closed)
+                s->close();
+        }
+        io_context.stop();
         if (this->heartbeat_thread.joinable())
             this->heartbeat_thread.join();
         common::print_debug("server shutdownded!!!");
@@ -213,6 +218,8 @@ namespace GLOBAL_NAMESPACE_NAME
     void tcp_session::set_expiration()
     {
         std::lock_guard<std::mutex> guard(timer_mutex);
+        if (closed)
+            return;
         if (this->timer.expires_from_now(boost::posix_time::seconds(timeout)) < 1)
         {
             common::print_debug("set_expiration failed");
@@ -259,7 +266,8 @@ namespace GLOBAL_NAMESPACE_NAME
                                          }
                                          else
                                          {
-                                             this->close();
+                                             if (error != boost::asio::error::operation_aborted)
+                                                 this->close();
                                          }
                                          this->decrease_task_num(); });
     }
@@ -285,6 +293,7 @@ namespace GLOBAL_NAMESPACE_NAME
                                           }
                                           else
                                           {
+                                            if(error!=boost::asio::error::operation_aborted)
                                               this->close();
                                           }
                                           this->decrease_task_num(); });
@@ -335,6 +344,7 @@ namespace GLOBAL_NAMESPACE_NAME
             common::print_info("WARNING:the session already been closed before!");
             return;
         }
+        std::lock_guard<std::mutex> guard(timer_mutex);
         this->timer.cancel();
         this->closed = true;
         this->socket.close();

@@ -23,7 +23,6 @@ namespace GLOBAL_NAMESPACE_NAME
         boost::asio::deadline_timer timer;
         std::mutex timer_mutex;
         boost::asio::io_context &io_context;
-        void *data;
         constexpr static int buffer_size = 1024 * 1024 * 1;
         time_t last_read_timer;
         time_t last_write_timer;

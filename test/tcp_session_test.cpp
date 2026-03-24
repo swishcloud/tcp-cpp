@@ -78,7 +78,6 @@ void send_msg(XTCP::tcp_session *session)
     i++;
     if (i > 10)
     {
-        session->close();
         return;
     }
     m.addHeader(XTCP::message_header{"content", common::string_format("#%d", i)});
@@ -235,7 +234,7 @@ BOOST_AUTO_TEST_CASE(write_test)
                             m = common::file_md5(filepath.c_str());
                         }catch(std::exception e)
                         {
-                            common::print_info(common::string_format("SERVER ERROR:%s",e.what()));
+                            common::print_info(common::string_format("SERVER ERROR:%s", e.what()));
                             return;
                         }
                         assert(common::delete_file(filepath));
@@ -260,6 +259,8 @@ BOOST_AUTO_TEST_CASE(write_test)
 
     server.on_accepted = [rcm](XTCP::tcp_session *session, XTCP::tcp_server *server)
     {
+        session->on_closed.subscribe([server](XTCP::tcp_session *s)
+                                     { server->remove_session(s); });
         rcm.read_msg(session);
     };
     std::thread server_thread{[&server]()
@@ -268,71 +269,34 @@ BOOST_AUTO_TEST_CASE(write_test)
                               }};
     std::thread client_thread;
     const char *c_address;
-    c_address = "192.168.29.3";
+    c_address = "192.168.29.10";
 
     XTCP::tcp_client client{};
     client.on_connect_fail = [](XTCP::tcp_client *client)
     {
         common::print_info("Failed to connect server");
     };
-    client.on_connect_success = [this, &client_thread](XTCP::tcp_client *client)
+    client.on_connect_success = [this](XTCP::tcp_client *client)
     {
         common::print_info("Connected to server");
         send_message(&client->session);
-        client_thread = std::thread{[client]()
-                                    {
-                                        // XTCP::message msg{};
-                                        std::vector<std::thread *> threads;
-                                        // for (size_t i = 0; i < 100; i++)
-                                        // {
-                                        //     common::print_info(common::string_format("new %dst client sending thread", i + 1));
-                                        //     // auto filepath = "/home/flwwd/Desktop/tcp-cpp/build/CMakeCache.txt";
-                                        //     threads.push_back(new std::thread{[client, msg, filepath, i]()
-                                        //                                       {
-                                        //                                           XTCP::send_message(&client->session, *msg, [client, filepath, i](common::error error)
-                                        //                                                              {
-                                        //                                                                  if(error)
-                                        //                                                                  {
-                                        //                                                                      common::print_info(common::string_format("failed to send msg %d with error:%s", i,error.message()));
-                                        //                                                                  }
-                                        //                                                                  else
-                                        //                                                                  {
-                                        //                                                                      common::print_info(common::string_format("sent msg %d", i));
-                                        //                                                                      auto fs = std::shared_ptr<std::istream>{new std::ifstream{filepath, std::ios::binary | std::ios::in}};
-                                        //                                                                      client->session.send_stream(
-                                        //                                                                          fs, [](size_t written_size, XTCP::tcp_session *session, bool completed, common::error error, void *p)
-                                        //                                                                          {
-                                        //                                                                                                            if(error)
-                                        //                                                                  {
-                                        //                                                                      common::print_info(common::string_format("failed to send stream with error:%s",error.message()));
-                                        //                                                                  }
-                                        //                                                                  else
-                                        //                                                                  {
-                                        //                                                                      if(completed)
-                                        //                                                                      {
-                                        //                                                                          common::print_info(common::string_format("sent stream successfully"));
-                                        //                                                                      }
-                                        //                                                                  } },
-                                        //                                                                          NULL);
-                                        //                                                                  } });
-                                        //                                       }});
-                                        // }
-                                        for (auto i : threads)
-                                        {
-                                            common::print_info("joining a client sending thread");
-                                            i->join();
-                                            common::print_info("join-ed a client sending thread");
-                                            delete i;
-                                        }
-                                        common::print_info("exiting client thread");
-                                    }};
     };
-    client.session.on_closed.subscribe([&server](XTCP::tcp_session *session)
-                                       { server.shutdown(); });
     std::this_thread::sleep_for(std::chrono::seconds{3});
-    client.start(c_address, "8080", 20);
-    server_thread.join();
+
+    client_thread = std::thread([&client, c_address]()
+                                { client.start(c_address, "8080", 20); });
+    std::this_thread::sleep_for(std::chrono::seconds{3});
+    client.shutdown();
     client_thread.join();
+    while (1)
+    {
+        std::cout << "the number of server sessions:" << server.sessions.size() << std::endl;
+        if (server.sessions.size() == 0)
+            break;
+        std::this_thread::sleep_for(std::chrono::seconds{1});
+    }
+    server.shutdown();
+    server_thread.join();
 }
 BOOST_AUTO_TEST_CASE(timeout_test)
 {
