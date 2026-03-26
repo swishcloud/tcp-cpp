@@ -21,14 +21,13 @@ namespace GLOBAL_NAMESPACE_NAME
         typedef std::function<void(size_t read_size, tcp_session *session, bool completed, common::error error, void *p)> received_stream_handler;
         typedef std::function<void(tcp_session *session)> close_handler;
         boost::asio::steady_timer timer;
-        std::mutex timer_mutex;
+        static std::mutex timer_mutex;
         boost::asio::io_context &io_context;
         constexpr static int buffer_size = 1024 * 1024 * 1;
         time_t last_read_timer;
         time_t last_write_timer;
         size_t read_size;
         size_t written_size;
-        std::mutex running_tasks_counter_mutex;
         void set_expiration();
         void on_timeout(const boost::system::error_code &e);
 
@@ -39,7 +38,6 @@ namespace GLOBAL_NAMESPACE_NAME
         bool closed;
         bool is_expired;
         int timeout;
-        int _running_tasks;
         tcp_session(boost::asio::io_context &io_context);
         tcp_session(boost::asio::io_context &io_context, tcp::socket socket);
         void write(const char *data, size_t size, written_handler on_written, void *p);
@@ -47,8 +45,6 @@ namespace GLOBAL_NAMESPACE_NAME
         void send_stream(std::shared_ptr<std::istream> fs, sent_stream_handler on_sent_stream, void *p);
         void receive_stream(std::shared_ptr<std::ostream> fs, size_t size, received_stream_handler on_received_stream, void *p);
         void close();
-        void increase_task_num();
-        void decrease_task_num();
     };
 
     class tcp_server

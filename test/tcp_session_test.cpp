@@ -187,9 +187,9 @@ BOOST_AUTO_TEST_CASE(write_test)
     XTCP::tcp_server server{8080};
     struct receive_client_msg
     {
-        void read_msg(XTCP::tcp_session *session) const
+        void read_msg(XTCP::tcp_server &server, XTCP::tcp_session *session) const
         {
-            XTCP::read_message(session, [this, session](common::error error, XTCP::message &msg)
+            XTCP::read_message(session, [this, &server, session](common::error error, XTCP::message &msg)
                                {
                 if (error)
                 {
@@ -200,14 +200,14 @@ BOOST_AUTO_TEST_CASE(write_test)
                     common::print_info(common::string_format("client message:%s", msg.to_json().get()->data()));
                     if(msg.body_size>0){
                         auto md5=msg.getHeaderValue<std::string>("md5");
-                        read_stream(session,msg.body_size,md5);
+                        read_stream(server,session,msg.body_size,md5);
                     }else
                     {
-                        read_msg(session);
+                        read_msg(server,session);
                     }
                 } });
         };
-        void read_stream(XTCP::tcp_session *session, size_t size, std::string md5) const
+        void read_stream(XTCP::tcp_server &server, XTCP::tcp_session *session, size_t size, std::string md5) const
         {
             auto filepath = common::string_format(".cache/%s", common::uuid().c_str());
             auto out = std::shared_ptr<std::ostream>{new std::ofstream{filepath, std::ios::binary | std::ios::out}};
@@ -217,7 +217,7 @@ BOOST_AUTO_TEST_CASE(write_test)
                 return;
             }
             session->receive_stream(
-                out, size, [this, out, filepath, md5](size_t read_size, XTCP::tcp_session *session, bool completed, common::error error, void *p)
+                out, size, [this, &server, out, filepath, md5](size_t read_size, XTCP::tcp_session *session, bool completed, common::error error, void *p)
                 {
                      if (error)
                 {
@@ -248,7 +248,7 @@ BOOST_AUTO_TEST_CASE(write_test)
                         }
                         else
                         {
-                            this->read_msg(session);
+                            this->read_msg(server,session);
                         }
                     }
                 } },
@@ -261,7 +261,7 @@ BOOST_AUTO_TEST_CASE(write_test)
     {
         session->on_closed.subscribe([server](XTCP::tcp_session *s)
                                      { server->remove_session(s); });
-        rcm.read_msg(session);
+        rcm.read_msg(*server, session);
     };
     std::thread server_thread{[&server]()
                               {

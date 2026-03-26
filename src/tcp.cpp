@@ -1,6 +1,8 @@
 #include <tcp.h>
 namespace GLOBAL_NAMESPACE_NAME
 {
+    std::mutex tcp_session::timer_mutex;
+
     tcp_server::tcp_server(short port) : port(port), accecption_times{0}, session_count_peak{0}, end{false}
     {
     }
@@ -116,12 +118,13 @@ namespace GLOBAL_NAMESPACE_NAME
     }
     void tcp_server::shutdown()
     {
+        std::lock_guard<std::mutex> guard(sessions_mtx);
         common::print_debug("shutdowning server...");
         this->end = true;
         for (auto &s : sessions)
         {
             if (!s->closed)
-                s->close();
+                s->socket.close();
         }
         io_context.stop();
         if (this->heartbeat_thread.joinable())
@@ -209,10 +212,7 @@ namespace GLOBAL_NAMESPACE_NAME
     }
     void tcp_client::shutdown()
     {
-        if (!this->session.closed)
-        {
-            this->session.close();
-        }
+        this->session.socket.close();
         this->io_context.stop();
     }
     void tcp_session::set_expiration()
@@ -238,7 +238,7 @@ namespace GLOBAL_NAMESPACE_NAME
     tcp_session::tcp_session(boost::asio::io_context &io_context) : tcp_session{io_context, tcp::socket{io_context}}
     {
     }
-    tcp_session::tcp_session(boost::asio::io_context &io_context, tcp::socket socket) : io_context{io_context}, timer{io_context}, socket{std::move(socket)}, buffer{new char[buffer_size]}, read_size{0}, closed{false}, is_expired{false}, timeout{TCP_SESSION_TIMEOUT}, _running_tasks{0}
+    tcp_session::tcp_session(boost::asio::io_context &io_context, tcp::socket socket) : io_context{io_context}, timer{io_context}, socket{std::move(socket)}, buffer{new char[buffer_size]}, read_size{0}, closed{false}, is_expired{false}, timeout{TCP_SESSION_TIMEOUT}
     {
         this->timer.expires_after(std::chrono::seconds(timeout));
         this->timer.async_wait(boost::bind(&XTCP::tcp_session::on_timeout, this, boost::placeholders::_1));
@@ -249,35 +249,34 @@ namespace GLOBAL_NAMESPACE_NAME
         if (this->closed)
         {
             on_read(0, this, false, "session closed", p);
+            return;
         }
-        this->increase_task_num();
         this->socket.async_read_some(boost::asio::buffer(buffer.get(), size > buffer_size ? buffer_size : size), [this, size, on_read, p](const boost::system::error_code &error, std::size_t bytes_transferred)
                                      {
-                                         on_read(bytes_transferred, this, size == bytes_transferred, error?error.message():std::string{},p); 
-                                         if (!error)
-                                         {
-                                             this->set_expiration();
-                                             time(&this->last_read_timer);
-                                             this->read_size += bytes_transferred;
-                                             if (size != bytes_transferred)
-                                             {
-                                                 this->read(size - bytes_transferred, on_read, p);
-                                             }
-                                         }
-                                         else
-                                         {
-                                             if (error != boost::asio::error::operation_aborted)
-                                                 this->close();
-                                         }
-                                         this->decrease_task_num(); });
+            on_read(bytes_transferred, this, size == bytes_transferred, error ? error.message() : std::string{}, p);
+            if (!error)
+            {
+                this->set_expiration();
+                time(&this->last_read_timer);
+                this->read_size += bytes_transferred;
+                if (size != bytes_transferred)
+                {
+                    this->read(size - bytes_transferred, on_read, p);
+                }
+            }
+            else
+            {
+                if (error != boost::asio::error::operation_aborted)
+                    this->close();
+            } });
     }
     void tcp_session::write(const char *data, size_t size, written_handler on_written, void *p)
     {
         if (this->closed)
         {
             on_written(0, this, false, "session closed", p);
+            return;
         }
-        this->increase_task_num();
         this->socket.async_write_some(boost::asio::buffer(data, size), [this, data, size, on_written, p](const boost::system::error_code &error, std::size_t bytes_transferred)
                                       {
                                           on_written(bytes_transferred, this, size == bytes_transferred,error?error.message():std::string{}, p);
@@ -295,8 +294,7 @@ namespace GLOBAL_NAMESPACE_NAME
                                           {
                                             if(error!=boost::asio::error::operation_aborted)
                                               this->close();
-                                          }
-                                          this->decrease_task_num(); });
+                                          } });
     }
     void tcp_session::send_stream(std::shared_ptr<std::istream> fs, sent_stream_handler on_sent_stream, void *p)
     {
@@ -349,16 +347,6 @@ namespace GLOBAL_NAMESPACE_NAME
         this->closed = true;
         this->socket.close();
         on_closed(this);
-    }
-    void tcp_session::increase_task_num()
-    {
-        std::lock_guard<std::mutex> guard(running_tasks_counter_mutex);
-        _running_tasks++;
-    }
-    void tcp_session::decrease_task_num()
-    {
-        std::lock_guard<std::mutex> guard(running_tasks_counter_mutex);
-        _running_tasks--;
     }
     void _receive_size(XTCP::tcp_session *tcp_session, std::shared_ptr<std::stringstream> size_ss, std::function<void(common::error error, message &msg)> on_read);
     void _receive_message(XTCP::tcp_session *tcp_session, std::shared_ptr<std::stringstream> msg_ss, size_t size, std::function<void(common::error error, message &msg)> on_read);
