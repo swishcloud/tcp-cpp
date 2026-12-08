@@ -8,7 +8,6 @@ set(TEST_TARGET_NAME ${CMAKE_PROJECT_NAME}_TEST)
 enable_testing()
 include_directories(src)
 
-set(COMMON_DIR "/usr/local/lib/cmake/COMMON")
 find_package(COMMON REQUIRED)
 
 if (${CMAKE_SYSTEM_NAME} MATCHES "Android")
