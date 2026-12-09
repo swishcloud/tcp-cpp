@@ -8,8 +8,6 @@ set(TEST_TARGET_NAME ${CMAKE_PROJECT_NAME}_TEST)
 enable_testing()
 include_directories(src)
 
-find_package(COMMON REQUIRED)
-
 if (${CMAKE_SYSTEM_NAME} MATCHES "Android")
 message("Finding android package: OpenSSL, Boost")
 set(OPENSSL_ROOT_DIR "/home/debian/Desktop/android-openssl/openssl-3.0.0/dest/")
@@ -32,6 +30,7 @@ set(OPENSSL_INCLUDE_DIR ${OPENSSL_ROOT_DIR}/include)
 endif()
 find_package(OpenSSL REQUIRED)
 find_package(Boost REQUIRED COMPONENTS date_time)
+find_package(COMMON REQUIRED)
 
 set(nlohmann_json_DIR "/usr/local/lib/x86_64-linux-gnu/cmake/nlohmann_json" CACHE STRING "")
 find_package(nlohmann_json 3.2.0 REQUIRED)
