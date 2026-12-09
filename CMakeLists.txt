@@ -8,34 +8,60 @@ set(TEST_TARGET_NAME ${CMAKE_PROJECT_NAME}_TEST)
 enable_testing()
 include_directories(src)
 
-if (${CMAKE_SYSTEM_NAME} MATCHES "Android")
-message("Finding android package: OpenSSL, Boost")
-set(OPENSSL_ROOT_DIR "/home/debian/Desktop/android-openssl/openssl-3.0.0/dest/")
-set(Boost_ROOT_DIR "/home/debian/Desktop/boost_1_75_0/dest/")
-list(APPEND CMAKE_FIND_ROOT_PATH "${OPENSSL_ROOT_DIR}" "${Boost_ROOT_DIR}")
-elseif(CMAKE_HOST_SYSTEM_NAME MATCHES "Darwin")
-if(${CMAKE_SYSTEM_NAME} MATCHES "iOS")
-set(COMMON_DIR "$ENV{INSTALL_PREFIX}/lib/cmake/COMMON")
-set(nlohmann_json_DIR "$ENV{INSTALL_PREFIX}/share/cmake/nlohmann_json")
-set(DEPENDENCY_SUFFIX iphoneos-arm64)
-else()
-set(DEPENDENCY_SUFFIX  macosx-x86_64)
-endif()
-set(Boost_DIR "$ENV{BOOST_ROOT}/${DEPENDENCY_SUFFIX}/lib/cmake/Boost-1.90.0")
-set(boost_headers_DIR "$ENV{BOOST_ROOT}/${DEPENDENCY_SUFFIX}/lib/cmake/boost_headers-1.90.0")
-set(boost_date_time_DIR "$ENV{BOOST_ROOT}/${DEPENDENCY_SUFFIX}/lib/cmake/boost_date_time-1.90.0")
-set(OPENSSL_ROOT_DIR $ENV{OPENSSL_DIR}/${DEPENDENCY_SUFFIX})
-set(OPENSSL_CRYPTO_LIBRARY ${OPENSSL_ROOT_DIR}/lib/libcrypto.a)
-set(OPENSSL_SSL_LIBRARY ${OPENSSL_ROOT_DIR}/lib/libssl.a)
-set(OPENSSL_INCLUDE_DIR ${OPENSSL_ROOT_DIR}/include)
-endif()
+# Restrict dependency lookups strictly to CMAKE_INSTALL_PREFIX
+list(PREPEND CMAKE_PREFIX_PATH "${CMAKE_INSTALL_PREFIX}")
+list(PREPEND CMAKE_FIND_ROOT_PATH "${CMAKE_INSTALL_PREFIX}")
+
+# OpenSSL (strictly inside CMAKE_INSTALL_PREFIX; fail instead of falling back to system libs)
+set(OPENSSL_ROOT_DIR "${CMAKE_INSTALL_PREFIX}")
+find_path(OPENSSL_INCLUDE_DIR
+    NAMES openssl/ssl.h
+    PATHS "${CMAKE_INSTALL_PREFIX}/include"
+    NO_DEFAULT_PATH
+    NO_CMAKE_FIND_ROOT_PATH
+)
+find_library(OPENSSL_CRYPTO_LIBRARY
+    NAMES crypto libcrypto
+    PATHS "${CMAKE_INSTALL_PREFIX}/lib" "${CMAKE_INSTALL_PREFIX}/lib64"
+    NO_DEFAULT_PATH
+    NO_CMAKE_FIND_ROOT_PATH
+)
+find_library(OPENSSL_SSL_LIBRARY
+    NAMES ssl libssl
+    PATHS "${CMAKE_INSTALL_PREFIX}/lib" "${CMAKE_INSTALL_PREFIX}/lib64"
+    NO_DEFAULT_PATH
+    NO_CMAKE_FIND_ROOT_PATH
+)
+if (NOT OPENSSL_INCLUDE_DIR OR NOT OPENSSL_CRYPTO_LIBRARY OR NOT OPENSSL_SSL_LIBRARY)
+    message(FATAL_ERROR
+        "OpenSSL not found in CMAKE_INSTALL_PREFIX (${CMAKE_INSTALL_PREFIX}).\n"
+        "  OPENSSL_INCLUDE_DIR=${OPENSSL_INCLUDE_DIR}\n"
+        "  OPENSSL_CRYPTO_LIBRARY=${OPENSSL_CRYPTO_LIBRARY}\n"
+        "  OPENSSL_SSL_LIBRARY=${OPENSSL_SSL_LIBRARY}"
+    )
+endif ()
 find_package(OpenSSL REQUIRED)
-find_package(Boost REQUIRED COMPONENTS date_time)
-find_package(COMMON REQUIRED)
-find_package(nlohmann_json 3.2.0 REQUIRED)
+
+# Config-mode packages (strictly inside CMAKE_INSTALL_PREFIX)
+find_package(Boost REQUIRED CONFIG
+    COMPONENTS date_time
+    PATHS "${CMAKE_INSTALL_PREFIX}"
+    NO_DEFAULT_PATH
+    NO_CMAKE_FIND_ROOT_PATH
+)
+find_package(COMMON REQUIRED CONFIG
+    PATHS "${CMAKE_INSTALL_PREFIX}"
+    NO_DEFAULT_PATH
+    NO_CMAKE_FIND_ROOT_PATH
+)
+find_package(nlohmann_json 3.2.0 REQUIRED CONFIG
+    PATHS "${CMAKE_INSTALL_PREFIX}"
+    NO_DEFAULT_PATH
+    NO_CMAKE_FIND_ROOT_PATH
+)
 
 add_subdirectory(src)
 
-if(NOT CMAKE_SYSTEM_NAME MATCHES "iOS")
-add_subdirectory(test)
-endif()
+if (NOT CMAKE_SYSTEM_NAME MATCHES "iOS")
+    add_subdirectory(test)
+endif ()
